@@ -17,8 +17,8 @@ MainComponent::MainComponent()
 
 #if COOP_HAS_ABLETON_LINK
     linkSession = std::make_unique<ableton::Link>(transportState.bpm);
-    linkSession->enable(true);
-    linkSession->enableStartStopSync(true);
+    linkSession->enable(false);
+    linkSession->enableStartStopSync(false);
 #endif
 
     headerLabel.setText("Split Co-IDE", juce::dontSendNotification);
@@ -33,6 +33,7 @@ MainComponent::MainComponent()
     endpointEditor.setText(
         "https://script.google.com/macros/s/AKfycbz6wYfCGM65QQMXKapYe_Kc1WC5CnfxrriAq_bLuJkLyn-xl1y1DKLzZC8kUJqb5uUY/exec");
     endpointEditor.setTextToShowWhenEmpty("https://script.google.com/macros/s/.../exec", juce::Colours::grey);
+    endpointEditor.applyColourToAllText(juce::Colours::black);
     addAndMakeVisible(endpointEditor);
 
     playerSelector.addItem("Player A", 1);
@@ -60,15 +61,19 @@ MainComponent::MainComponent()
             localDirty = false;
             chatDirty = false;
             transportDirty = false;
-            startTimer(900);
             triggerSync();
-        }
-        else
-        {
-            stopTimer();
         }
     };
     addAndMakeVisible(connectButton);
+
+    highlightToggleButton.setButtonText("Live Hi On");
+    highlightToggleButton.onClick = [this]
+    {
+        showExecutionHighlights = !showExecutionHighlights;
+        highlightToggleButton.setButtonText(showExecutionHighlights ? "Live Hi On" : "Live Hi Off");
+        repaint();
+    };
+    addAndMakeVisible(highlightToggleButton);
 
     transportLabel.setText("Transport", juce::dontSendNotification);
     transportLabel.setJustificationType(juce::Justification::centredRight);
@@ -242,8 +247,8 @@ MainComponent::MainComponent()
     auto setupFxSlider = [this] (juce::Slider& s, double minV, double maxV, double initV, double step, const juce::String& suffix,
                                  std::atomic<double>& target)
     {
-        s.setSliderStyle(juce::Slider::LinearHorizontal);
-        s.setTextBoxStyle(juce::Slider::TextBoxRight, false, 56, 18);
+        s.setSliderStyle(juce::Slider::LinearVertical);
+        s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 16);
         s.setRange(minV, maxV, step);
         s.setValue(initV);
         s.setTextValueSuffix(suffix);
@@ -313,6 +318,9 @@ MainComponent::MainComponent()
     chatTitle.setText("Direct Chat", juce::dontSendNotification);
     chatTitle.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(chatTitle);
+    arrangementTitle.setText("Runtime Output", juce::dontSendNotification);
+    arrangementTitle.setJustificationType(juce::Justification::centredLeft);
+    addAndMakeVisible(arrangementTitle);
 
     for (auto* editor : { &sharedEditor, &localEditor, &runtimeOutput, &chatOutput })
     {
@@ -365,11 +373,11 @@ MainComponent::MainComponent()
         b.setColour(juce::TextButton::textColourOnId, textMain);
     };
 
-    for (auto* b : { &connectButton, &playButton, &countInButton, &runButton, &stopButton, &chatSendButton, &noiseModeButton,
+    for (auto* b : { &connectButton, &highlightToggleButton, &playButton, &countInButton, &runButton, &stopButton, &chatSendButton, &noiseModeButton,
                      &linkEnableButton, &linkStartStopButton, &sessionToggleButton, &advancedToggleButton })
         styleButton(*b);
 
-    for (auto* l : { &endpointLabel, &transportLabel, &runtimeLabel, &nesLabel, &mixerFxLabel, &chatTitle, &sharedTitle, &localTitle,
+    for (auto* l : { &endpointLabel, &transportLabel, &runtimeLabel, &nesLabel, &mixerFxLabel, &chatTitle, &arrangementTitle, &sharedTitle, &localTitle,
                      &statusLabel, &remotePresenceLabel, &clockLabel, &linkStatusLabel, &evalTargetLabel })
     {
         l->setColour(juce::Label::textColourId, textDim);
@@ -382,6 +390,7 @@ MainComponent::MainComponent()
     sharedTitle.setFont(juce::Font(juce::FontOptions("Helvetica Neue", 14.0f, juce::Font::bold)));
     localTitle.setFont(juce::Font(juce::FontOptions("Helvetica Neue", 14.0f, juce::Font::bold)));
     chatTitle.setFont(juce::Font(juce::FontOptions("Helvetica Neue", 14.0f, juce::Font::bold)));
+    arrangementTitle.setFont(juce::Font(juce::FontOptions("Helvetica Neue", 14.0f, juce::Font::bold)));
     statusLabel.setFont(juce::Font(juce::FontOptions("Helvetica Neue", 13.0f, juce::Font::bold)));
 
     for (auto* c : { &playerSelector, &localViewSelector, &pulse1DutyBox, &pulse2DutyBox })
@@ -409,8 +418,10 @@ MainComponent::MainComponent()
     }
 
     endpointEditor.setColour(juce::TextEditor::backgroundColourId, panelBg);
-    endpointEditor.setColour(juce::TextEditor::textColourId, textMain);
+    endpointEditor.setColour(juce::TextEditor::textColourId, juce::Colours::black);
+    endpointEditor.setColour(juce::TextEditor::highlightedTextColourId, juce::Colours::black);
     endpointEditor.setColour(juce::TextEditor::outlineColourId, panelOutline);
+    endpointEditor.applyColourToAllText(juce::Colours::black);
     runtimeCommandEditor.setColour(juce::TextEditor::backgroundColourId, panelBg);
     runtimeCommandEditor.setColour(juce::TextEditor::textColourId, textMain);
     runtimeCommandEditor.setColour(juce::TextEditor::outlineColourId, panelOutline);
@@ -419,67 +430,64 @@ MainComponent::MainComponent()
     chatInput.setColour(juce::TextEditor::outlineColourId, panelOutline);
 
     const juce::String sharedBoot =
-        "# Shared: evolving chord + lead script\n"
-        "tempo 156\n"
+        "# Shared: harmonic + melodic layers (drop in/out randomly)\n"
+        "tempo 164\n"
         "steps 16\n"
-        "section a 8\n"
-        "section b 8\n"
-        "section c 8\n"
-        "# chord roots (lane 0)\n"
-        "note 0 0 [57 - - - 60 - - - 62 - - - 60 - - -] 0.90 every 1 section a from 1 to 6\n"
-        "note 0 0 [57 - - - 55 - - - 53 - - - 52 - - -] 0.90 every 1 section b from 2 to 7\n"
-        "note 0 0 [62 - - - 60 - - - 57 - - - 55 - - -] 0.88 every 1 section c from 3 to 8\n"
-        "# harmony/mid movement (lane 1)\n"
-        "note 0 1 [64 64 67 67 69 69 67 67] 0.68 every 1 section a from 3 to 8\n"
-        "note 0 1 [64 64 66 66 67 67 66 66] 0.68 every 1 section b from 1 to 5\n"
-        "note 0 1 [67 69 71 72 71 69 67 66] 0.66 every 1 section c from 4 to 8\n"
-        "# lead phrase (lane 2)\n"
-        "note 0 2 [69 72 74 76 74 72 71 69] 0.74 chance 0.62 every 1 section a from 5 to 8\n"
-        "note 0 2 [69 71 72 74 72 71 69 67] 0.74 chance 0.58 every 1 section b from 3 to 8\n"
-        "note 0 2 [72 74 76 79 76 74 72 71] 0.76 chance 0.70 every 1 section c from 1 to 8\n"
-        "note 4 2 [76 79 81 79 76 74] 0.68 chance 0.35 every 2 section c from 2 to 8\n"
-        "rotate 2 1 every 4 1.0 section b\n"
-        "rotate 2 -1 every 4 1.0 section c\n"
-        "mod 0 0 vibrato.depth 0.10 0.0 every 1 section a\n"
-        "mod 0 0 vibrato.depth 0.16 0.0 every 1 section b\n"
-        "mod 0 0 vibrato.depth 0.22 0.0 every 1 section c\n"
-        "mod 0 0 sweep 0.4 0.0 every 2 section a\n"
-        "mod 0 0 sweep 0.8 0.0 every 2 section b\n"
-        "mod 0 0 sweep 1.2 0.0 every 2 section c\n";
+        "section intro 8\n"
+        "section groove 16\n"
+        "section switch 8\n"
+        "section outro 8\n"
+        "# chord roots (lane 0) - appear/disappear probabilistically by section\n"
+        "note 0 0 [45 - - - 48 - - - 50 - - - 48 - - -] 0.90 chance 0.72 every 1 section intro\n"
+        "note 0 0 [45 - - - 43 - - - 41 - - - 43 - - -] 0.88 chance 0.66 every 1 section groove\n"
+        "note 0 0 [50 - - - 48 - - - 46 - - - 45 - - -] 0.90 chance 0.74 every 1 section switch\n"
+        "note 0 0 [45 - - - 48 - - - 50 - - - 52 - - -] 0.86 chance 0.54 every 1 section outro\n"
+        "# chord tone motion (lane 1)\n"
+        "note 0 1 [64 67 69 67 64 67 71 69] 0.62 chance 0.58 every 1 section intro from 3 to 8\n"
+        "note 0 1 [62 64 67 69 67 64 62 60] 0.64 chance 0.70 every 1 section groove\n"
+        "note 0 1 [67 69 71 72 71 69 67 66] 0.66 chance 0.74 every 1 section switch\n"
+        "note 0 1 [69 67 64 62 60 62 64 67] 0.58 chance 0.42 every 1 section outro\n"
+        "# melody line (lane 2) drops in/out randomly\n"
+        "note 0 2 [72 - 74 - 76 - 79 - 76 - 74 - 72 - 71 -] 0.74 chance 0.48 every 1 section intro from 5 to 8\n"
+        "note 0 2 [71 - 72 - 74 - 76 - 74 - 72 - 71 - 69 -] 0.76 chance 0.62 every 1 section groove\n"
+        "note 2 2 [74 - 76 - 79 - 81 - 79 - 76 - 74 - 72 -] 0.78 chance 0.68 every 1 section switch\n"
+        "note 4 2 [72 71 69 67 66 67 69 71] 0.66 chance 0.34 every 2 section outro\n"
+        "rotate 2 1 every 4 1.0 section groove\n"
+        "rotate 2 -1 every 4 1.0 section switch\n"
+        "mod 0 0 vibrato.depth 0.08 0.0 every 1 section intro\n"
+        "mod 0 0 vibrato.depth 0.14 0.0 every 1 section groove\n"
+        "mod 0 0 vibrato.depth 0.20 0.0 every 1 section switch\n"
+        "mod 0 0 sweep 0.5 0.0 every 2 section groove\n"
+        "mod 0 0 sweep 0.9 0.0 every 2 section switch\n";
     const juce::String localBoot =
-        "# Local: evolving bass + drums + counter line\n"
-        "tempo 156\n"
+        "# Local: breakbeat + bassline song structure core\n"
+        "tempo 164\n"
         "steps 16\n"
-        "section a 8\n"
-        "section b 8\n"
-        "section c 8\n"
-        "# bassline (lane 0)\n"
-        "note 0 0 [45 - 45 - 43 - 41 - 45 - 45 - 43 - 41 -] 0.88 every 1\n"
-        "note 0 0 [45 - 48 - 50 - 48 - 45 - 43 - 41 - 40 -] 0.86 every 1 section c from 3 to 8\n"
-        "# counter melody + occasional drum trigger tags (lane 1)\n"
-        "note 0 1 [64 - 67 - 69 - 71 - 69 - 67 - 66 - 64 -] 0.52 every 1 section a from 4 to 8\n"
-        "note 0 1 [64 - 66 - 67 - 69 - 67 - 66 - 64 - 62 -] 0.52 every 1 section b from 2 to 6\n"
-        "note 0 1 [67 - 69 - 71 - 72 - 71 - 69 - 67 - 66 -] 0.54 every 1 section c from 1 to 5\n"
-        "# always-on local lead line (lane 2)\n"
-        "note 0 2 [72 - 74 - 76 - 79 - 76 - 74 - 72 - 71 -] 0.74 chance 0.56 every 1\n"
-        "note 2 2 [71 - 72 - 74 - 76 - 74 - 72 - 71 - 69 -] 0.68 chance 0.40 every 2\n"
-        "note 6 2 [79 81 84 81 79 76] 0.62 chance 0.28 every 4 section c\n"
-        "break 0 1 k-hs-k-hk-hs-k-h 0.82 every 1\n"
-        "break 0 1 k-hs-k-hk-hs-k-h 0.92 every 1 section a from 1 to 8\n"
-        "break 0 1 k-hs-kh-k-sh-k-h 0.90 every 1 section b from 2 to 8\n"
-        "break 0 1 k-hsh-kh-k-hs-k-sh 0.91 every 1 section c from 1 to 8\n"
-        "drill 7 1 snare 2 0.78 chance 0.70 every 2\n"
-        "drill 15 1 hat 4 0.62 chance 0.55 every 4 section a\n"
-        "drill 11 1 hat 6 0.66 chance 0.72 every 4 section b\n"
-        "drill 15 1 hat 8 0.70 chance 0.82 every 2 section c\n"
-        "stutter 1 snare 3 every 8 0.55\n"
-        "scramble 1 every 16 0.40 from 9\n"
-        "mod 0 0 vibrato.rate 4.2 0.0 every 1 section a\n"
-        "mod 0 0 vibrato.rate 5.0 0.0 every 1 section b\n"
-        "mod 0 0 vibrato.rate 5.8 0.0 every 1 section c\n"
-        "mod 0 0 noise.freq 6200 0.0 every 1 section a\n"
-        "mod 0 0 noise.freq 7600 0.0 every 1 section b\n"
-        "mod 0 0 noise.freq 9200 0.0 every 1 section c\n";
+        "section intro 8\n"
+        "section groove 16\n"
+        "section switch 8\n"
+        "section outro 8\n"
+        "# bassline (lane 0) - always present\n"
+        "note 0 0 [33 - 33 - 31 - 29 - 33 - 33 - 31 - 29 -] 0.92 every 1\n"
+        "note 0 0 [33 - 36 - 38 - 36 - 33 - 31 - 29 - 28 -] 0.88 every 1 section switch from 2 to 8\n"
+        "note 0 0 [33 - 31 - 29 - 28 - 29 - 31 - 33 - 36 -] 0.84 every 1 section outro\n"
+        "# breakbeat backbone (lane 1) - always-on with section changes\n"
+        "break 0 1 k-hs-k-hk-hs-k-h 0.92 every 1 section intro\n"
+        "break 0 1 k-hs-kh-k-sh-k-h 0.94 every 1 section groove\n"
+        "break 0 1 k-hsh-kh-k-hs-k-sh 0.95 every 1 section switch\n"
+        "break 0 1 k-hs-k-hk-hs-k-h 0.88 every 1 section outro\n"
+        "drill 7 1 snare 2 0.80 chance 0.74 every 2 section groove\n"
+        "drill 11 1 hat 6 0.68 chance 0.72 every 4 section groove\n"
+        "drill 15 1 hat 8 0.72 chance 0.82 every 2 section switch\n"
+        "stutter 1 snare 3 every 8 0.56 section groove\n"
+        "scramble 1 every 16 0.38 from 9 section switch\n"
+        "# modulation by section\n"
+        "mod 0 0 vibrato.rate 4.0 0.0 every 1 section intro\n"
+        "mod 0 0 vibrato.rate 5.0 0.0 every 1 section groove\n"
+        "mod 0 0 vibrato.rate 6.0 0.0 every 1 section switch\n"
+        "mod 0 0 noise.freq 6200 0.0 every 1 section intro\n"
+        "mod 0 0 noise.freq 7600 0.0 every 1 section groove\n"
+        "mod 0 0 noise.freq 9200 0.0 every 1 section switch\n";
     sharedEditor.setText(sharedBoot);
     localEditor.setText(localBoot);
     sharedEditor.addMouseListener(this, true);
@@ -566,6 +574,10 @@ MainComponent::MainComponent()
     }
     topContentBumper.setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
     editorBottomBumper.setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+    topPaneBumper.setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
+    editorPaneBumper.setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
+    bottomPaneBumper.setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
+    startTimer(80);
 
     setAudioChannels(0, 2);
 }
@@ -649,90 +661,136 @@ void MainComponent::paint(juce::Graphics& g)
 
 void MainComponent::resized()
 {
+    constexpr int margin = 14;
+    constexpr int gap = 8;
     constexpr int bumper = 8;
-    auto bounds = getLocalBounds().reduced(12);
+    auto bounds = getLocalBounds().reduced(margin);
 
-    int minTop = 160;
-    if (sessionDetailsVisible)
-        minTop += 64;
-    if (advancedFxVisible)
-        minTop += 86;
-    const auto topH = juce::jlimit(minTop, bounds.getHeight() - 260, static_cast<int>(bounds.getHeight() * topPanelRatio));
-    auto top = bounds.removeFromTop(topH);
+    const int minTopH = 150;
+    const int minMiddleH = 180;
+    const int minBottomH = 120;
+    const int usableH = juce::jmax(1, bounds.getHeight() - ((2 * bumper) + (4 * gap)));
+    int split1 = static_cast<int>(std::round(static_cast<double>(usableH) * static_cast<double>(topPanelRatio)));
+    int split2 = static_cast<int>(std::round(static_cast<double>(usableH) * static_cast<double>(editorBottomRatio)));
+    split1 = juce::jlimit(minTopH, juce::jmax(minTopH, usableH - minMiddleH - minBottomH), split1);
+    split2 = juce::jlimit(split1 + minMiddleH, juce::jmax(split1 + minMiddleH, usableH - minBottomH), split2);
+
+    auto top = bounds.removeFromTop(split1);
+    bounds.removeFromTop(gap);
     topContentBumper.setBounds(bounds.removeFromTop(bumper));
-    bounds.removeFromTop(6);
-
-    const auto editorH =
-        juce::jlimit(170, bounds.getHeight() - 120, static_cast<int>(bounds.getHeight() * editorBottomRatio));
-    auto editors = bounds.removeFromTop(editorH);
+    bounds.removeFromTop(gap);
+    auto middle = bounds.removeFromTop(split2 - split1);
+    bounds.removeFromTop(gap);
     editorBottomBumper.setBounds(bounds.removeFromTop(bumper));
-    bounds.removeFromTop(6);
+    bounds.removeFromTop(gap);
     auto bottom = bounds;
 
-    auto topInner = top.reduced(12, 10);
-    constexpr int minTopLeftWidth = 360;
-    constexpr int minTopRightWidth = 420;
-    const int maxTopLeftWidth = juce::jmax(minTopLeftWidth, topInner.getWidth() - minTopRightWidth - bumper);
-    const auto topLeftW = juce::jlimit(minTopLeftWidth, maxTopLeftWidth, static_cast<int>(topInner.getWidth() * topPaneRatio));
-    auto leftDeck = topInner.removeFromLeft(topLeftW);
-    topPaneBumper.setBounds(topInner.removeFromLeft(bumper));
-    topInner.removeFromLeft(6);
-    auto rightDeck = topInner;
+    auto splitRow = [&] (juce::Rectangle<int>& row, float ratio, juce::Component& rowBumper) -> std::pair<juce::Rectangle<int>, juce::Rectangle<int>>
+    {
+        const int minPaneW = 260;
+        const int gapLeft = gap / 2;
+        int gapRight = gap - gapLeft;
+        int usableW = juce::jmax(1, row.getWidth() - bumper - gapLeft - gapRight);
+        if (std::abs(ratio - 0.5f) < 0.0001f && (usableW % 2) != 0)
+        {
+            // Keep pane widths exactly equal at center by consuming the odd pixel in the gutter.
+            ++gapRight;
+            usableW = juce::jmax(1, row.getWidth() - bumper - gapLeft - gapRight);
+        }
+        const int maxLeftW = juce::jmax(minPaneW, usableW - minPaneW);
+        const int leftW = juce::jlimit(minPaneW, maxLeftW, static_cast<int>(std::round(static_cast<double>(usableW) * static_cast<double>(ratio))));
+        auto left = row.removeFromLeft(leftW);
+        row.removeFromLeft(gapLeft);
+        rowBumper.setBounds(row.removeFromLeft(bumper));
+        row.removeFromLeft(gapRight);
+        auto right = row;
+        return { left, right };
+    };
+
+    auto topSplit = splitRow(top, topPaneRatio, topPaneBumper);
+    auto midSplit = splitRow(middle, editorPaneRatio, editorPaneBumper);
+    auto botSplit = splitRow(bottom, bottomPaneRatio, bottomPaneBumper);
+    auto topLeft = topSplit.first;
+    auto topRight = topSplit.second;
+    auto midLeft = midSplit.first;
+    auto midRight = midSplit.second;
+    auto botLeft = botSplit.first;
+    auto botRight = botSplit.second;
+
+    auto topLeftInner = topLeft.reduced(12, 10);
+    auto topRightInner = topRight.reduced(12, 10);
+    auto midLeftInner = midLeft.reduced(6, 6);
+    auto midRightInner = midRight.reduced(6, 6);
+    auto botLeftInner = botLeft.reduced(6, 6);
+    auto botRightInner = botRight.reduced(6, 6);
 
     auto nextRow = [] (juce::Rectangle<int>& r, int h)
     {
         auto out = r.removeFromTop(h);
-        r.removeFromTop(6);
+        r.removeFromTop(8);
         return out;
     };
 
-    auto l0 = nextRow(leftDeck, 26);
-    headerLabel.setBounds(l0.removeFromLeft(180));
+    constexpr int rowGap = 8;
+    constexpr int controlH = 30;
+    constexpr int smallLabelH = 22;
+    constexpr int colGap = 8;
+
+    auto l0 = nextRow(topLeftInner, 24);
+    headerLabel.setBounds(l0.removeFromLeft(188));
     statusLabel.setBounds(l0);
 
-    auto l1 = nextRow(leftDeck, 30);
-    playerSelector.setBounds(l1.removeFromLeft(112));
-    l1.removeFromLeft(6);
-    localViewSelector.setBounds(l1.removeFromLeft(102));
-    l1.removeFromLeft(6);
-    connectButton.setBounds(l1.removeFromLeft(86));
-    l1.removeFromLeft(6);
-    sessionToggleButton.setBounds(l1.removeFromLeft(96));
-    l1.removeFromLeft(10);
-    remotePresenceLabel.setBounds(l1);
+    auto takeCols = [&] (juce::Rectangle<int>& row, int colSpan, int totalCols)
+    {
+        const int colW = juce::jmax(20, (row.getWidth() - ((totalCols - 1) * colGap)) / totalCols);
+        const int w = (colW * colSpan) + (colGap * (colSpan - 1));
+        auto out = row.removeFromLeft(juce::jmax(0, w));
+        if (colSpan < totalCols && row.getWidth() > 0)
+            row.removeFromLeft(colGap);
+        return out;
+    };
 
-    auto l2 = nextRow(leftDeck, 30);
-    transportLabel.setBounds(l2.removeFromLeft(70));
-    bpmSlider.setBounds(l2.removeFromLeft(juce::jmax(170, l2.getWidth() / 2)));
-    l2.removeFromLeft(8);
-    playButton.setBounds(l2.removeFromLeft(68));
-    l2.removeFromLeft(6);
-    countInButton.setBounds(l2.removeFromLeft(86));
-    l2.removeFromLeft(8);
-    clockLabel.setBounds(l2);
+    auto l1 = nextRow(topLeftInner, controlH);
+    playerSelector.setBounds(takeCols(l1, 1, 4));
+    localViewSelector.setBounds(takeCols(l1, 1, 4));
+    connectButton.setBounds(takeCols(l1, 1, 4));
+    sessionToggleButton.setBounds(takeCols(l1, 1, 4));
 
-    auto l3 = nextRow(leftDeck, 30);
-    runtimeLabel.setBounds(l3.removeFromLeft(62));
-    runButton.setBounds(l3.removeFromRight(94));
-    l3.removeFromRight(6);
-    stopButton.setBounds(l3.removeFromRight(66));
-    l3.removeFromRight(8);
-    runtimeCommandEditor.setBounds(l3);
+    auto l2 = nextRow(topLeftInner, smallLabelH);
+    transportLabel.setBounds(takeCols(l2, 2, 4));
+    runtimeLabel.setBounds(takeCols(l2, 2, 4));
 
-    evalTargetLabel.setBounds(nextRow(leftDeck, 22));
+    auto l3 = nextRow(topLeftInner, controlH);
+    bpmSlider.setBounds(takeCols(l3, 2, 4));
+    playButton.setBounds(takeCols(l3, 1, 4));
+    countInButton.setBounds(takeCols(l3, 1, 4));
+
+    auto l4 = nextRow(topLeftInner, controlH);
+    runtimeCommandEditor.setBounds(takeCols(l4, 2, 4));
+    stopButton.setBounds(takeCols(l4, 1, 4));
+    runButton.setBounds(takeCols(l4, 1, 4));
+
+    auto l4b = nextRow(topLeftInner, smallLabelH);
+    remotePresenceLabel.setBounds(takeCols(l4b, 2, 4));
+    clockLabel.setBounds(takeCols(l4b, 2, 4));
+
+    auto evalRow = nextRow(topLeftInner, smallLabelH);
+    highlightToggleButton.setBounds(evalRow.removeFromRight(104));
+    evalRow.removeFromRight(8);
+    evalTargetLabel.setBounds(evalRow);
 
     if (sessionDetailsVisible)
     {
-        auto l4 = nextRow(leftDeck, 28);
-        endpointLabel.setBounds(l4.removeFromLeft(56));
-        endpointEditor.setBounds(l4);
+        topLeftInner.removeFromTop(rowGap);
+        auto l5 = nextRow(topLeftInner, controlH);
+        endpointLabel.setBounds(0, 0, 0, 0);
+        endpointEditor.setBounds(l5);
 
-        auto l5 = nextRow(leftDeck, 28);
-        linkEnableButton.setBounds(l5.removeFromLeft(86));
-        l5.removeFromLeft(6);
-        linkStartStopButton.setBounds(l5.removeFromLeft(130));
-        l5.removeFromLeft(8);
-        linkStatusLabel.setBounds(l5);
+        auto l6 = nextRow(topLeftInner, controlH);
+        linkEnableButton.setBounds(takeCols(l6, 2, 4));
+        linkStartStopButton.setBounds(takeCols(l6, 2, 4));
+
+        linkStatusLabel.setBounds(nextRow(topLeftInner, smallLabelH));
     }
     else
     {
@@ -743,50 +801,70 @@ void MainComponent::resized()
         linkStatusLabel.setBounds(0, 0, 0, 0);
     }
 
-    auto r0 = nextRow(rightDeck, 24);
+    auto r0 = nextRow(topRightInner, 24);
     mixerFxLabel.setBounds(r0.removeFromLeft(130));
     advancedToggleButton.setBounds(r0.removeFromRight(112));
-
-    auto layoutGridRow = [&] (juce::Rectangle<int> row, std::initializer_list<juce::Component*> comps)
+    auto layoutVerticalBank = [] (juce::Rectangle<int> area, std::initializer_list<juce::Component*> comps)
     {
         const int n = static_cast<int>(comps.size());
-        if (n <= 0)
+        if (n <= 0 || area.isEmpty())
             return;
-        const int gap = 6;
-        const int w = juce::jmax(84, (row.getWidth() - ((n - 1) * gap)) / n);
+        const int cellGap = 8;
+        const int w = juce::jmax(52, (area.getWidth() - ((n - 1) * cellGap)) / n);
         for (auto* c : comps)
         {
-            c->setBounds(row.removeFromLeft(w));
-            row.removeFromLeft(gap);
+            c->setBounds(area.removeFromLeft(w));
+            area.removeFromLeft(cellGap);
         }
     };
 
-    layoutGridRow(nextRow(rightDeck, 26), { &bassLevelSlider, &chordLevelSlider, &leadLevelSlider, &drumsLevelSlider });
-    layoutGridRow(nextRow(rightDeck, 26), { &delayReturnSlider, &reverbReturnSlider, &satDriveSlider, &compMakeupSlider });
+    auto coreBank = topRightInner.removeFromTop(juce::jmax(96, topRightInner.getHeight() / 2));
+    layoutVerticalBank(coreBank,
+                       { &bassLevelSlider,
+                         &chordLevelSlider,
+                         &leadLevelSlider,
+                         &drumsLevelSlider,
+                         &delayReturnSlider,
+                         &reverbReturnSlider,
+                         &satDriveSlider,
+                         &compMakeupSlider });
 
-    auto setAdvancedVisible = [this] (std::initializer_list<juce::Component*> comps, bool visible)
+    auto setVisible = [] (std::initializer_list<juce::Component*> comps, bool visible)
     {
         for (auto* c : comps)
             c->setVisible(visible);
     };
 
-    setAdvancedVisible({ &bassDelaySendSlider, &chordDelaySendSlider, &leadDelaySendSlider, &drumsDelaySendSlider }, advancedFxVisible);
-    setAdvancedVisible({ &bassReverbSendSlider, &chordReverbSendSlider, &leadReverbSendSlider, &drumsReverbSendSlider }, advancedFxVisible);
-    setAdvancedVisible({ &eqLowSlider, &eqMidSlider, &eqHighSlider }, advancedFxVisible);
-    setAdvancedVisible({ &compThresholdSlider, &compRatioSlider }, advancedFxVisible);
-    setAdvancedVisible({ &delayTimeSlider, &delayFeedbackSlider }, advancedFxVisible);
-    setAdvancedVisible({ &reverbSizeSlider, &reverbDampSlider }, advancedFxVisible);
+    setVisible({ &bassDelaySendSlider, &chordDelaySendSlider, &leadDelaySendSlider, &drumsDelaySendSlider }, advancedFxVisible);
+    setVisible({ &bassReverbSendSlider, &chordReverbSendSlider, &leadReverbSendSlider, &drumsReverbSendSlider }, advancedFxVisible);
+    setVisible({ &eqLowSlider, &eqMidSlider, &eqHighSlider, &compThresholdSlider, &compRatioSlider, &delayTimeSlider, &delayFeedbackSlider,
+                 &reverbSizeSlider, &reverbDampSlider }, advancedFxVisible);
 
     if (advancedFxVisible)
     {
-        layoutGridRow(nextRow(rightDeck, 26),
-                      { &bassDelaySendSlider, &chordDelaySendSlider, &leadDelaySendSlider, &drumsDelaySendSlider });
-        layoutGridRow(nextRow(rightDeck, 26),
-                      { &bassReverbSendSlider, &chordReverbSendSlider, &leadReverbSendSlider, &drumsReverbSendSlider });
-        layoutGridRow(nextRow(rightDeck, 26), { &eqLowSlider, &eqMidSlider, &eqHighSlider });
-        layoutGridRow(nextRow(rightDeck, 26), { &compThresholdSlider, &compRatioSlider });
-        layoutGridRow(nextRow(rightDeck, 26), { &delayTimeSlider, &delayFeedbackSlider });
-        layoutGridRow(nextRow(rightDeck, 26), { &reverbSizeSlider, &reverbDampSlider });
+        topRightInner.removeFromTop(8);
+        auto adv1 = topRightInner.removeFromTop(juce::jmax(72, topRightInner.getHeight() / 2));
+        topRightInner.removeFromTop(8);
+        auto adv2 = topRightInner;
+        layoutVerticalBank(adv1,
+                           { &bassDelaySendSlider,
+                             &chordDelaySendSlider,
+                             &leadDelaySendSlider,
+                             &drumsDelaySendSlider,
+                             &bassReverbSendSlider,
+                             &chordReverbSendSlider,
+                             &leadReverbSendSlider,
+                             &drumsReverbSendSlider });
+        layoutVerticalBank(adv2,
+                           { &eqLowSlider,
+                             &eqMidSlider,
+                             &eqHighSlider,
+                             &compThresholdSlider,
+                             &compRatioSlider,
+                             &delayTimeSlider,
+                             &delayFeedbackSlider,
+                             &reverbSizeSlider,
+                             &reverbDampSlider });
     }
     else
     {
@@ -812,35 +890,21 @@ void MainComponent::resized()
         }
     }
 
-    const auto editorLeftW =
-        juce::jlimit(200, editors.getWidth() - 200 - bumper, static_cast<int>(editors.getWidth() * editorPaneRatio));
-    auto leftPane = editors.removeFromLeft(editorLeftW);
-    editorPaneBumper.setBounds(editors.removeFromLeft(bumper));
-    editors.removeFromLeft(6);
-    auto rightPane = editors;
+    sharedTitle.setBounds(midLeftInner.removeFromTop(22));
+    sharedEditor.setBounds(midLeftInner);
 
-    sharedTitle.setBounds(leftPane.removeFromTop(22));
-    sharedEditor.setBounds(leftPane);
+    localTitle.setBounds(midRightInner.removeFromTop(22));
+    localEditor.setBounds(midRightInner);
 
-    auto localHead = rightPane.removeFromTop(22);
-    localTitle.setBounds(localHead.removeFromLeft(180));
-    localEditor.setBounds(rightPane);
+    arrangementTitle.setBounds(botLeftInner.removeFromTop(22));
+    runtimeOutput.setBounds(botLeftInner);
 
-    const auto runtimeW =
-        juce::jlimit(250, bottom.getWidth() - 220 - bumper, static_cast<int>(bottom.getWidth() * bottomPaneRatio));
-    auto runtimePane = bottom.removeFromLeft(runtimeW);
-    bottomPaneBumper.setBounds(bottom.removeFromLeft(bumper));
-    bottom.removeFromLeft(6);
-    auto chatPane = bottom;
-
-    runtimeOutput.setBounds(runtimePane.reduced(0, 2));
-
-    chatTitle.setBounds(chatPane.removeFromTop(22));
-    auto chatInputRow = chatPane.removeFromBottom(30);
-    chatSendButton.setBounds(chatInputRow.removeFromRight(72));
-    chatInputRow.removeFromRight(6);
+    chatTitle.setBounds(botRightInner.removeFromTop(22));
+    auto chatInputRow = botRightInner.removeFromBottom(34);
+    chatSendButton.setBounds(chatInputRow.removeFromRight(82));
+    chatInputRow.removeFromRight(8);
     chatInput.setBounds(chatInputRow);
-    chatOutput.setBounds(chatPane);
+    chatOutput.setBounds(botRightInner);
 
     for (auto* hidden : { static_cast<juce::Component*>(&nesLabel),
                           static_cast<juce::Component*>(&pulse1DutyBox),
@@ -857,7 +921,6 @@ void MainComponent::resized()
                           static_cast<juce::Component*>(&kickToneSlider),
                           static_cast<juce::Component*>(&snareToneSlider),
                           static_cast<juce::Component*>(&hatToneSlider),
-                          static_cast<juce::Component*>(&arrangementTitle),
                           static_cast<juce::Component*>(&arrangementOutput),
                           static_cast<juce::Component*>(&sharedLintLabel),
                           static_cast<juce::Component*>(&localLintLabel),
@@ -880,7 +943,16 @@ void MainComponent::timerCallback()
 #endif
     updateClockLabel();
     updateRunTargetUi();
-    triggerSync();
+    repaint();
+    if (connected)
+    {
+        const auto nowMs = juce::Time::currentTimeMillis();
+        if ((nowMs - lastSyncAttemptMs) >= 900)
+        {
+            lastSyncAttemptMs = nowMs;
+            triggerSync();
+        }
+    }
 }
 
 void MainComponent::triggerSync()
@@ -1336,35 +1408,33 @@ void MainComponent::mouseDrag(const juce::MouseEvent& event)
     if (activeBumper == ActiveBumper::topContent)
     {
         const auto delta = event.getScreenY() - dragStartPos;
-        topPanelRatio = juce::jlimit(0.20f, 0.65f, dragStartRatio + (static_cast<float>(delta) / juce::jmax(1.0f, static_cast<float>(bounds.getHeight()))));
+        topPanelRatio = juce::jlimit(0.16f, 0.58f, dragStartRatio + (static_cast<float>(delta) / juce::jmax(1.0f, static_cast<float>(bounds.getHeight()))));
+        topPanelRatio = juce::jmin(topPanelRatio, editorBottomRatio - 0.14f);
     }
     else if (activeBumper == ActiveBumper::topPane)
     {
         const auto delta = event.getScreenX() - dragStartPos;
-        constexpr float minTopLeftWidth = 360.0f;
-        constexpr float minTopRightWidth = 420.0f;
-        const auto widthF = juce::jmax(1.0f, static_cast<float>(bounds.getWidth()));
-        const auto minRatio = juce::jlimit(0.05f, 0.95f, minTopLeftWidth / widthF);
-        const auto maxRatio = juce::jlimit(minRatio, 0.95f, (widthF - minTopRightWidth) / widthF);
-        topPaneRatio = juce::jlimit(minRatio, maxRatio, dragStartRatio + (static_cast<float>(delta) / widthF));
+        topPaneRatio =
+            juce::jlimit(0.30f, 0.70f, dragStartRatio + (static_cast<float>(delta) / juce::jmax(1.0f, static_cast<float>(bounds.getWidth()))));
     }
     else if (activeBumper == ActiveBumper::editorBottom)
     {
         const auto delta = event.getScreenY() - dragStartPos;
-        editorBottomRatio =
-            juce::jlimit(0.42f, 0.86f, dragStartRatio + (static_cast<float>(delta) / juce::jmax(1.0f, static_cast<float>(bounds.getHeight()))));
+        editorBottomRatio = juce::jlimit(topPanelRatio + 0.14f,
+                                         0.92f,
+                                         dragStartRatio + (static_cast<float>(delta) / juce::jmax(1.0f, static_cast<float>(bounds.getHeight()))));
     }
     else if (activeBumper == ActiveBumper::editorPane)
     {
         const auto delta = event.getScreenX() - dragStartPos;
         editorPaneRatio =
-            juce::jlimit(0.25f, 0.75f, dragStartRatio + (static_cast<float>(delta) / juce::jmax(1.0f, static_cast<float>(bounds.getWidth()))));
+            juce::jlimit(0.30f, 0.70f, dragStartRatio + (static_cast<float>(delta) / juce::jmax(1.0f, static_cast<float>(bounds.getWidth()))));
     }
     else if (activeBumper == ActiveBumper::bottomPane)
     {
         const auto delta = event.getScreenX() - dragStartPos;
         bottomPaneRatio =
-            juce::jlimit(0.30f, 0.80f, dragStartRatio + (static_cast<float>(delta) / juce::jmax(1.0f, static_cast<float>(bounds.getWidth()))));
+            juce::jlimit(0.30f, 0.70f, dragStartRatio + (static_cast<float>(delta) / juce::jmax(1.0f, static_cast<float>(bounds.getWidth()))));
     }
 
     resized();
@@ -1396,7 +1466,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*)
 double MainComponent::currentTransportBeat() const
 {
 #if COOP_HAS_ABLETON_LINK
-    if (linkSession != nullptr)
+    if (linkSession != nullptr && linkSession->isEnabled())
     {
         const auto state = linkSession->captureAppSessionState();
         const auto now = linkSession->clock().micros();
@@ -1417,7 +1487,7 @@ double MainComponent::currentTransportBeat() const
 void MainComponent::syncTransportFromUi(bool markDirty)
 {
 #if COOP_HAS_ABLETON_LINK
-    if (linkSession != nullptr)
+    if (linkSession != nullptr && linkSession->isEnabled())
     {
         auto state = linkSession->captureAppSessionState();
         const auto now = linkSession->clock().micros();
@@ -1555,6 +1625,97 @@ void MainComponent::updateAudioTransportState()
     audioPlaying.store(transportState.playing);
 }
 
+void MainComponent::rebuildStepMarkers(const juce::String& source, std::vector<StepMarker>& outMarkers)
+{
+    outMarkers.clear();
+    int charPos = 0;
+    auto lines = juce::StringArray::fromLines(source);
+    for (const auto& rawLine : lines)
+    {
+        const auto line = rawLine.trim();
+        const int lineStart = charPos;
+        const int lineEnd = charPos + rawLine.length();
+        charPos += rawLine.length() + 1;
+
+        if (line.isEmpty() || line.startsWithChar('#'))
+            continue;
+
+        auto tokens = juce::StringArray::fromTokens(line, " \t", "");
+        tokens.trim();
+        tokens.removeEmptyStrings();
+        if (tokens.size() < 2)
+            continue;
+
+        const auto op = tokens[0].toLowerCase();
+        if (op != "note" && op != "randnote" && op != "choice" && op != "markov" && op != "trigger" && op != "break" && op != "drill"
+            && op != "stutter" && op != "scramble" && op != "rotate" && op != "mod")
+            continue;
+
+        const int step = tokens[1].getIntValue();
+        int lane = 0;
+        if (tokens.size() >= 3 && tokens[2].containsOnly("-0123456789"))
+            lane = tokens[2].getIntValue();
+        else if (tokens.size() >= 4 && tokens[3].containsOnly("-0123456789"))
+            lane = tokens[3].getIntValue();
+
+        StepMarker marker;
+        marker.step = step;
+        marker.lane = lane;
+        marker.charStart = juce::jmax(0, lineStart);
+        marker.charEnd = juce::jmax(marker.charStart, lineEnd);
+        outMarkers.push_back(marker);
+    }
+}
+
+void MainComponent::drawExecutionMarkers(juce::Graphics& g,
+                                         juce::TextEditor& editor,
+                                         const std::vector<StepMarker>& markers,
+                                         int64_t absoluteStep,
+                                         juce::Colour colour) const
+{
+    if (markers.empty())
+        return;
+
+    const SplitProgram* program = (&editor == &sharedEditor) ? &sharedProgram : &localProgram;
+    if (program->steps <= 0)
+        return;
+
+    const auto clipBounds = editor.getBounds().reduced(2);
+    g.saveState();
+    g.reduceClipRegion(clipBounds);
+
+    const auto steps = juce::jmax(1, program->steps);
+    for (const auto& marker : markers)
+    {
+        const int markerStepNorm = ((marker.step % steps) + steps) % steps;
+        const int laneStep = stepForLaneAtAbsoluteStep(*program, marker.lane, absoluteStep);
+        const int laneStepNorm = ((laneStep % steps) + steps) % steps;
+        if (markerStepNorm != laneStepNorm)
+            continue;
+
+        auto startRect = editor.getCaretRectangleForCharIndex(marker.charStart).translated(editor.getX(), editor.getY());
+        auto endRect = editor.getCaretRectangleForCharIndex(marker.charEnd).translated(editor.getX(), editor.getY());
+        const int y = startRect.getY();
+        const int h = juce::jmax(startRect.getHeight(), 16);
+        int x = startRect.getX();
+        int w = std::abs(endRect.getX() - startRect.getX());
+        if (w < 20)
+        {
+            x = editor.getX() + 6;
+            w = editor.getWidth() - 12;
+        }
+        auto r = juce::Rectangle<int>(x, y, w, h).getIntersection(clipBounds);
+        if (r.isEmpty())
+            continue;
+
+        g.setColour(colour.withAlpha(0.18f));
+        g.fillRoundedRectangle(r.toFloat(), 3.0f);
+        g.setColour(colour.withAlpha(0.65f));
+        g.drawRoundedRectangle(r.toFloat(), 3.0f, 1.0f);
+    }
+    g.restoreState();
+}
+
 void MainComponent::rebuildSplitProgramsFromText()
 {
     SplitProgram parsedShared;
@@ -1589,8 +1750,10 @@ void MainComponent::rebuildSplitProgramsFromText()
 
     {
         const juce::SpinLock::ScopedLockType lock(splitProgramLock);
-        sharedProgram = std::move(parsedShared);
-        localProgram = std::move(parsedLocal);
+    sharedProgram = std::move(parsedShared);
+    localProgram = std::move(parsedLocal);
+    rebuildStepMarkers(sharedEditor.getText(), sharedStepMarkers);
+    rebuildStepMarkers(localCacheForCurrentPlayer(), localStepMarkers);
     }
 
     const auto sourceBpm = shouldRunSharedSource() ? sharedProgram.bpm : localProgram.bpm;
@@ -1598,7 +1761,7 @@ void MainComponent::rebuildSplitProgramsFromText()
     transportState.bpm = clampedBpm;
     bpmSlider.setValue(clampedBpm, juce::dontSendNotification);
 #if COOP_HAS_ABLETON_LINK
-    if (linkSession != nullptr)
+    if (linkSession != nullptr && linkSession->isEnabled())
     {
         auto state = linkSession->captureAppSessionState();
         const auto now = linkSession->clock().micros();
@@ -2790,6 +2953,8 @@ void MainComponent::renderNesChiptuneBlock(juce::AudioBuffer<float>& buffer, int
         lastStepIndex = -1;
         compEnvelope = 0.0;
         compGain = 1.0;
+        audioRenderClockValid = false;
+        audioRenderWasPlaying = false;
         juce::ignoreUnused(bpm, nowMs, startMs, anchor, vibDepthSemis, vibRate);
         return;
     }
@@ -2798,10 +2963,23 @@ void MainComponent::renderNesChiptuneBlock(juce::AudioBuffer<float>& buffer, int
         || reverbLine2R.empty())
         return;
 
+    const double wallBeatNow = juce::jmax(0.0, anchor + ((nowMs - startMs) * (bpm / 60000.0)));
+    const bool transportChanged = (!audioRenderClockValid) || (!audioRenderWasPlaying) || (audioRenderStartMs != static_cast<int64_t>(startMs))
+                                  || (std::abs(audioRenderAnchor - anchor) > 0.0001) || (std::abs(audioRenderBpm - bpm) > 0.0001);
+    if (transportChanged)
+    {
+        audioRenderBeat = wallBeatNow;
+        audioRenderClockValid = true;
+    }
+    audioRenderWasPlaying = true;
+    audioRenderStartMs = static_cast<int64_t>(startMs);
+    audioRenderAnchor = anchor;
+    audioRenderBpm = bpm;
+    const double beatPerSample = bpm / (60.0 * audioSampleRate);
+
     for (int i = 0; i < numSamples; ++i)
     {
-        const auto tSec = static_cast<double>(i) / audioSampleRate;
-        const auto beat = anchor + ((nowMs + (tSec * 1000.0) - startMs) * (bpm / 60000.0));
+        const auto beat = audioRenderBeat;
         const auto step = static_cast<int64_t>(std::floor(beat * 4.0)); // 16th-note grid
 
         if (step != lastStepIndex)
@@ -2809,6 +2987,7 @@ void MainComponent::renderNesChiptuneBlock(juce::AudioBuffer<float>& buffer, int
             lastStepIndex = step;
             applyStepEvent(step);
         }
+        audioRenderBeat += beatPerSample;
 
         lfoPhase += vibRate / audioSampleRate;
         lfoPhase -= std::floor(lfoPhase);
@@ -3010,6 +3189,8 @@ void MainComponent::syncTransportFromLinkSession(bool adoptUiWhenIdle)
 {
     if (linkSession == nullptr)
         return;
+    if (!linkSession->isEnabled())
+        return;
 
     const auto state = linkSession->captureAppSessionState();
     const auto now = linkSession->clock().micros();
@@ -3140,6 +3321,12 @@ void MainComponent::prepareToPlay(int, double sampleRate)
     eqMidSplitStateL = eqMidSplitStateR = 0.0;
     compEnvelope = 0.0;
     compGain = 1.0;
+    audioRenderBeat = 0.0;
+    audioRenderClockValid = false;
+    audioRenderWasPlaying = false;
+    audioRenderStartMs = 0;
+    audioRenderAnchor = 0.0;
+    audioRenderBpm = 120.0;
     lfoPhase = 0.0;
     lastStepIndex = -1;
 }
@@ -3174,10 +3361,19 @@ void MainComponent::releaseResources()
     reverbLine2R.clear();
     psgChip.reset(audioSampleRate);
     lastStepIndex = -1;
+    audioRenderClockValid = false;
+    audioRenderWasPlaying = false;
 }
 
 void MainComponent::paintOverChildren(juce::Graphics& g)
 {
+    if (showExecutionHighlights)
+    {
+        const int64_t absoluteStep = static_cast<int64_t>(std::floor(currentTransportBeat() * 4.0));
+        drawExecutionMarkers(g, sharedEditor, sharedStepMarkers, absoluteStep, juce::Colour::fromRGB(84, 166, 228));
+        drawExecutionMarkers(g, localEditor, localStepMarkers, absoluteStep, juce::Colour::fromRGB(82, 176, 140));
+    }
+
     const auto runShared = shouldRunSharedSource();
     const auto targetBounds = (runShared ? sharedEditor.getBounds() : localEditor.getBounds()).toFloat().expanded(2.0f);
     g.setColour(juce::Colour::fromRGB(94, 148, 198));

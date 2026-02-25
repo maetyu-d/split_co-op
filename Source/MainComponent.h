@@ -42,6 +42,7 @@ private:
     struct SplitEvent;
     struct SplitProgram;
     struct SplitConditions;
+    struct StepMarker;
 
     void timerCallback() override;
     void triggerSync();
@@ -62,6 +63,9 @@ private:
     void updateClockLabel();
     void updateRunTargetUi();
     void updateAudioTransportState();
+    void rebuildStepMarkers(const juce::String& source, std::vector<StepMarker>& outMarkers);
+    void drawExecutionMarkers(juce::Graphics& g, juce::TextEditor& editor, const std::vector<StepMarker>& markers, int64_t absoluteStep,
+                              juce::Colour colour) const;
     void refreshArrangementView();
     juce::TextEditor* activeCodeEditor();
     void saveClipFromSelection();
@@ -108,6 +112,7 @@ private:
     juce::ComboBox playerSelector;
     juce::ComboBox localViewSelector;
     juce::TextButton connectButton;
+    juce::TextButton highlightToggleButton;
     juce::Label statusLabel;
     juce::Label transportLabel;
     juce::Slider bpmSlider;
@@ -206,11 +211,11 @@ private:
     ActiveBumper activeBumper = ActiveBumper::none;
     int dragStartPos = 0;
     float dragStartRatio = 0.0f;
-    float topPanelRatio = 0.34f;
-    float topPaneRatio = 0.48f;
-    float editorBottomRatio = 0.66f;
+    float topPanelRatio = 0.28f;
+    float topPaneRatio = 0.50f;
+    float editorBottomRatio = 0.78f;
     float editorPaneRatio = 0.50f;
-    float bottomPaneRatio = 0.66f;
+    float bottomPaneRatio = 0.50f;
     bool sessionDetailsVisible = false;
     bool advancedFxVisible = false;
     bool connected = false;
@@ -226,6 +231,7 @@ private:
     juce::File runtimeTempFile;
     bool runtimeRunning = false;
     bool runSharedOnExecute = true;
+    bool showExecutionHighlights = true;
 
     juce::String lastKnownRevision { "0" };
     juce::String localCacheA;
@@ -234,13 +240,29 @@ private:
     juce::String chatInboxB;
     juce::String pendingChatMessage;
     std::unordered_map<std::string, juce::String> clipLibrary;
+    struct StepMarker
+    {
+        int step = -1;
+        int lane = 0;
+        int charStart = 0;
+        int charEnd = 0;
+    };
+    std::vector<StepMarker> sharedStepMarkers;
+    std::vector<StepMarker> localStepMarkers;
     SyncState::CursorPresence remoteCursorInShared;
     SyncState::CursorPresence remoteCursorInLocal;
     SyncState::TransportState transportState;
+    int64_t lastSyncAttemptMs = 0;
     std::atomic<double> audioBpm { 120.0 };
     std::atomic<double> audioBeatAnchor { 0.0 };
     std::atomic<int64_t> audioStartTimeMsUtc { 0 };
     std::atomic<bool> audioPlaying { false };
+    double audioRenderBeat = 0.0;
+    bool audioRenderClockValid = false;
+    bool audioRenderWasPlaying = false;
+    int64_t audioRenderStartMs = 0;
+    double audioRenderAnchor = 0.0;
+    double audioRenderBpm = 120.0;
     std::atomic<int> pulse1DutyIndex { 0 };
     std::atomic<int> pulse2DutyIndex { 1 };
     std::atomic<bool> noiseShortMode { false };

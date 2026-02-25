@@ -1,0 +1,11 @@
+{
+	"InstallScripts" : 
+	[
+		"/Users/md/Downloads/Co-Coding/CoopSplitIDE/build/cmake_install.cmake",
+		"/Users/md/Downloads/Co-Coding/CoopSplitIDE/build/juce-local/cmake_install.cmake",
+		"/Users/md/Downloads/Co-Coding/CoopSplitIDE/build/juce-local/modules/cmake_install.cmake",
+		"/Users/md/Downloads/Co-Coding/CoopSplitIDE/build/juce-local/extras/Build/cmake_install.cmake",
+		"/Users/md/Downloads/Co-Coding/CoopSplitIDE/build/juce-local/extras/Build/juceaide/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

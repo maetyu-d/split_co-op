@@ -1,0 +1,3 @@
+# Hashes of file build rules.
+a7ebf9f96acc114a5c75b5cda98a2cee CoopSplitIDE_artefacts/JuceLibraryCode/CoopSplitIDE/PkgInfo
+4e88c6a648d909b40c13bbdff9ad7756 CoopSplitIDE_artefacts/JuceLibraryCode/JuceHeader.h
