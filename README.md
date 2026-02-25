@@ -1,6 +1,6 @@
-# Cooperative Split IDE (JUCE)
+# SCINS - Split Co-op is Not Split
 
-A two-player cooperative IDE shell for the Split music language.
+A two-player cooperative IDE for the Split music language.
 
 - Left editor: shared view (same for both players)
 - Right editor: local view with `Mine` / `Remote` mode
