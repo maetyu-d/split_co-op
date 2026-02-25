@@ -21,12 +21,28 @@ cmake --build build -j
 
 ## Run
 
-Launch the generated app binary from `build`.
+Launch the generated app:
+
+```bash
+open "build/CoopSplitIDE_artefacts/Cooperative Split IDE.app"
+```
 
 Runtime command notes:
 
 - The runtime command field expects a shell command and supports `{file}` as the generated temporary Split source path.
 - Example: `split {file}`
+
+## Create a Release Zip (manual GitHub upload)
+
+From the repo root:
+
+```bash
+APP="build/CoopSplitIDE_artefacts/Cooperative Split IDE.app"
+ZIP="Cooperative-Split-IDE-macOS-$(date +%Y%m%d-%H%M%S).zip"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+```
+
+Then upload that `.zip` file in GitHub: **Releases** -> **Draft a new release** -> **Attach binaries**.
 
 ## Sync setup (Google Doc)
 
